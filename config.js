@@ -1,0 +1,5 @@
+window.CFG={
+  url:'https://rvcpwfjefgpmwqdjfsjm.supabase.co',
+  key:'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ2Y3B3ZmplZmdwbXdxZGpmc2ptIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc1OTc2MjIsImV4cCI6MjExMzE3MzYyMn0.kIsqEAs0bD_Eq3hp_KE4FTI6Rrf3kP7pToDrx-5nisM',
+  vapid:'BIljGrxuSfz-GI75K5_8v5yeK72pJwByJ_XhRQ3RW5MmyqId5sZ5FlKwPkfOegFnPNgPKWBeB9O1HZMJkgesu9k'
+};
