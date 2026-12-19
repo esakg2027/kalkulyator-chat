@@ -57,12 +57,19 @@ function av(u, size, extra) {
 }
 const chatName = c => c.kind === 'direct' ? (c.other ? c.other.name : 'Удалённый') : (c.title || 'Группа');
 const chatAv = (c, s) => c.kind === 'direct' && c.other ? av(c.other, s, isOnline(c.other) ? 'on' : '') : av({ id: c.id, name: c.title || 'Г' }, s);
+const EMO_G = /(\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
+const TW = 'https://cdn.jsdelivr.net/npm/@twemoji/svg@15.0.0/';
+function twUrl(ch) { let a = Array.from(ch, c => c.codePointAt(0).toString(16)); if (a.indexOf('200d') < 0) a = a.filter(x => x !== 'fe0f'); return TW + a.join('-') + '.svg'; }
+const emImg = ch => '<img class="em" src="' + twUrl(ch) + '" alt="' + ch + '" draggable="false" onerror="this.replaceWith(document.createTextNode(this.alt))">';
+const emojify = html => html.split(/(<[^>]*>)/).map((p, i) => i % 2 ? p : p.replace(EMO_G, emImg)).join('');
 function fmtText(t) {
   let h = esc(t);
   h = h.replace(/(https?:\/\/[^\s<]+)/g, u => '<a href="' + u + '" target="_blank" rel="noopener noreferrer">' + u + '</a>');
-  return h.replace(/:([a-z]{3,8}):/g, (m, id) => SMILE_DEF[id] ? '<img class="sm" src="' + smileURI(id) + '" alt="" draggable="false">' : m);
+  h = h.replace(/:([a-z]{3,8}):/g, (m, id) => SMILE_DEF[id] ? '<img class="sm" src="' + smileURI(id) + '" alt="" draggable="false">' : m);
+  return emojify(h);
 }
-const onlySmiles = t => /^(\s*:[a-z]{3,8}:\s*){1,3}$/.test(t || '') && (t.match(/:[a-z]{3,8}:/g) || []).every(x => SMILE_DEF[x.slice(1, -1)]);
+const EMO_RE = /^(\s*(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}\uFE0F?)*)\s*){1,3}$/u;
+const onlySmiles = t => (/^(\s*:[a-z]{3,8}:\s*){1,3}$/.test(t || '') && (t.match(/:[a-z]{3,8}:/g) || []).every(x => SMILE_DEF[x.slice(1, -1)])) || (!!t && EMO_RE.test(t));
 function previewText(c) {
   const l = c.last; if (!l) return 'Нет сообщений'; if (l.deleted) return 'Сообщение удалено';
   const pre = l.sender === S.me.id ? 'Вы: ' : '';
@@ -382,7 +389,7 @@ function renderProfile(sb) {
     '<div class="it" data-act="push">' + ic('bell', 22) + '<span class="l">Скрытые уведомления<small>Приходят как «обновление Калькулятора»</small></span><span class="sw ' + (pushOn() ? 'on' : '') + '"></span></div>' +
     '<div class="it" data-act="pass">' + ic('shield', 22) + '<span class="l">Сменить пароль</span>' + ic('chev', 18) + '</div></div>' +
     (installable() ? '<div class="sec">Приложение</div><div class="set"><div class="it" data-act="install">' + ic('phone', 22) + '<span class="l">Установить на устройство</span>' + ic('chev', 18) + '</div></div>' : '') +
-    '<div class="set" style="margin-top:18px"><div class="it red" data-act="logout">' + ic('logout', 22) + '<span class="l">Выйти из аккаунта</span></div></div><div style="height:20px"></div>';
+    '<div class="set" style="margin-top:18px"><div class="it red" data-act="logout">' + ic('logout', 22) + '<span class="l">Выйти из аккаунта</span></div></div><div class="tiny" style="padding:0 20px 24px">Эмодзи: Twemoji, лицензия MIT / CC-BY 4.0</div>';
 }
 async function saveProfile(args) {
   try { const u = await rpc('app_update_profile', Object.assign({ p_token: S.token }, args)); S.me = u; LS.set('me', u); applyTheme(u.theme); if (S.tab === 'profile') renderTab(); return true; } catch (e) { toast(errText(e)); return false; }
@@ -545,7 +552,9 @@ function appendMsg(m) {
 function msgEl(m, cont) {
   const cur = S.cur, mine = m.sender_id === S.me.id; const el = document.createElement('div');
   el.className = 'msg ' + (mine ? 'out' : 'in') + (cont ? ' cont' : ''); el.dataset.id = m.id;
-  const url = mediaURL(m.media_path); const meta = '<div class="meta">' + (m.edited ? '<span>изменено</span>' : '') + '<span>' + tm(m.created_at) + '</span></div>';
+  const url = mediaURL(m.media_path); const rxs = {}; (m.reactions || []).forEach(r => { const g = rxs[r.e] || (rxs[r.e] = { n: 0, me: false }); g.n++; if (r.u === S.me.id) g.me = true; });
+  const rxh = m.deleted || !Object.keys(rxs).length ? '' : '<div class="rx">' + Object.keys(rxs).map(e => '<button class="rc ' + (rxs[e].me ? 'me' : '') + '" data-act="react" data-id="' + m.id + '" data-e="' + esc(e) + '"><span>' + emImg(e) + '</span>' + (rxs[e].n > 1 ? '<b>' + rxs[e].n + '</b>' : '') + '</button>').join('') + '</div>';
+  const meta = rxh + '<div class="meta">' + (m.edited ? '<span>изменено</span>' : '') + '<span>' + tm(m.created_at) + '</span></div>';
   let who = ''; if (!mine && cur.kind === 'group' && !cont) { const u = cur.members[m.sender_id]; who = '<div class="who">' + esc(u ? u.name : 'Участник') + '</div>'; }
   let q = ''; if (m.reply_to) { const r = cur.msgs.get(m.reply_to); if (r) { const ru = r.sender_id === S.me.id ? 'Вы' : (cur.members[r.sender_id] ? cur.members[r.sender_id].name : 'Участник'); q = '<div class="quote" data-act="goto" data-id="' + r.id + '"><b>' + esc(ru) + '</b><span>' + esc(r.deleted ? 'Сообщение удалено' : replyText(r)) + '</span></div>'; } }
   let h;
@@ -635,12 +644,13 @@ function recUI(on) {
 function togglePicker() {
   const pk = $('#pk'); if (pk.innerHTML) { pk.innerHTML = ''; return; }
   const draw = tab => {
-    pk.innerHTML = '<div class="picker"><div class="pt"><button data-pt="s" class="' + (tab === 's' ? 'on' : '') + '">Смайлики</button><button data-pt="t" class="' + (tab === 't' ? 'on' : '') + '">Стикеры</button></div><div class="pg ' + tab + '">' +
-      (tab === 's' ? SMILE_IDS.map(i => '<button data-sm="' + i + '"><img src="' + smileURI(i) + '" alt=""></button>').join('') : STICKER_IDS.map(i => '<button data-st="' + i + '"><img src="' + stickerURI(i) + '" alt=""></button>').join('')) + '</div></div>';
+    pk.innerHTML = '<div class="picker"><div class="pt"><button data-pt="e" class="' + (tab === 'e' ? 'on' : '') + '">Эмодзи</button><button data-pt="s" class="' + (tab === 's' ? 'on' : '') + '">Смайлики</button><button data-pt="t" class="' + (tab === 't' ? 'on' : '') + '">Стикеры</button></div><div class="pg ' + tab + '">' +
+      (tab === 'e' ? EMOJI_CATS.map(c => '<div class="eh">' + c[0] + '</div>' + c[1].map(e => '<button data-em="' + e + '">' + emImg(e) + '</button>').join('')).join('') : tab === 's' ? SMILE_IDS.map(i => '<button data-sm="' + i + '"><img src="' + smileURI(i) + '" alt=""></button>').join('') : STICKER_IDS.map(i => '<button data-st="' + i + '"><img src="' + stickerURI(i) + '" alt=""></button>').join('')) + '</div></div>';
   };
-  draw('s');
+  draw('e');
   pk.onclick = e => {
     const t = e.target.closest('[data-pt]'); if (t) return draw(t.dataset.pt);
+    const em = e.target.closest('[data-em]'); if (em) { const ti = $('#ti'); const p = ti.selectionStart == null ? ti.value.length : ti.selectionStart; ti.value = ti.value.slice(0, p) + em.dataset.em + ti.value.slice(ti.selectionEnd == null ? p : ti.selectionEnd); ti.selectionStart = ti.selectionEnd = p + em.dataset.em.length; ti.oninput(); return; }
     const s = e.target.closest('[data-sm]'); if (s) { const ti = $('#ti'); const p = ti.selectionStart == null ? ti.value.length : ti.selectionStart; const tok = ':' + s.dataset.sm + ':'; ti.value = ti.value.slice(0, p) + tok + ti.value.slice(ti.selectionEnd == null ? p : ti.selectionEnd); ti.focus(); ti.selectionStart = ti.selectionEnd = p + tok.length; ti.oninput(); return; }
     const k = e.target.closest('[data-st]'); if (k) { sendKind('sticker', k.dataset.st); pk.innerHTML = ''; }
   };
@@ -650,6 +660,22 @@ function setBanner(label, text, edit) {
   $('#banner').innerHTML = '<div class="banner"><div class="bi"><b>' + esc(label) + '</b><span>' + esc(text) + '</span></div><button class="ib flat" data-act="bannerx">' + ic('x', 20) + '</button></div>';
   const ti = $('#ti'); if (!edit) ti.focus();
 }
+function replyTo(m) {
+  const cur = S.cur; if (!cur || m.deleted) return; cur.reply = m.id; cur.edit = null;
+  const u = m.sender_id === S.me.id ? 'Вы' : (cur.members[m.sender_id] ? cur.members[m.sender_id].name : 'Участник');
+  setBanner('Ответ: ' + u, replyText(m));
+}
+async function react(id, emoji) {
+  const cur = S.cur; const m = cur && cur.msgs.get(id); if (!m || m.deleted) return;
+  const list = (m.reactions || []).filter(r => r.u !== S.me.id); const mine = (m.reactions || []).find(r => r.u === S.me.id);
+  if (!mine || mine.e !== emoji) list.push({ u: S.me.id, e: emoji });
+  m.reactions = list; const el = $('[data-id="' + id + '"]', $('#mi')); if (el) el.replaceWith(msgEl(m, el.classList.contains('cont')));
+  try { await rpc('app_react', { p_token: S.token, p_msg: id, p_emoji: emoji }); pollMsgs(); } catch (e) { toast(errText(e)); pollMsgs(); }
+}
+function emojiSheet(cb) {
+  const it = sheet('<h3>Выберите реакцию</h3><div style="max-height:52vh;overflow:auto">' + EMOJI_CATS.map(c => '<div class="sec" style="margin:8px 2px 4px">' + c[0] + '</div><div class="pg e">' + c[1].map(e => '<button data-e="' + e + '">' + emImg(e) + '</button>').join('') + '</div>').join('') + '</div>');
+  it.node.onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; closeLayer(it); cb(b.dataset.e); };
+}
 function msgMenu(id) {
   const cur = S.cur, m = cur.msgs.get(id); if (!m || m.deleted) return; const mine = m.sender_id === S.me.id;
   const items = [['reply', 'reply', 'Ответить']];
@@ -658,10 +684,13 @@ function msgMenu(id) {
   if (mine && m.kind === 'text') items.push(['edit', 'edit', 'Изменить']);
   if (mine) items.push(['del', 'trash', 'Удалить', 1]);
   if (!mine) items.push(['rep', 'flag', 'Пожаловаться', 1]);
-  const it = sheet(items.map(x => '<div class="it ' + (x[3] ? 'red' : '') + '" data-m="' + x[0] + '"><span class="ic">' + ic(x[1], 22) + '</span><span class="grow">' + x[2] + '</span></div>').join(''));
+  const mineR = (m.reactions || []).find(r => r.u === S.me.id);
+  const qr = '<div class="qr">' + QUICK_REACT.map(e => '<button data-q="' + e + '" class="' + (mineR && mineR.e === e ? 'me' : '') + '">' + emImg(e) + '</button>').join('') + '<button data-q="+" class="more">' + ic('plus', 22) + '</button></div>';
+  const it = sheet(qr + items.map(x => '<div class="it ' + (x[3] ? 'red' : '') + '" data-m="' + x[0] + '"><span class="ic">' + ic(x[1], 22) + '</span><span class="grow">' + x[2] + '</span></div>').join(''));
   it.node.onclick = async e => {
+    const q = e.target.closest('[data-q]'); if (q) { closeLayer(it); if (q.dataset.q === '+') emojiSheet(em => react(m.id, em)); else react(m.id, q.dataset.q); return; }
     const b = e.target.closest('[data-m]'); if (!b) return; const a = b.dataset.m; closeLayer(it);
-    if (a === 'reply') { cur.reply = m.id; cur.edit = null; const u = mine ? 'Вы' : (cur.members[m.sender_id] ? cur.members[m.sender_id].name : 'Участник'); setBanner('Ответ: ' + u, replyText(m)); }
+    if (a === 'reply') replyTo(m);
     else if (a === 'copy') copyText(m.body);
     else if (a === 'dl') downloadMsg(m);
     else if (a === 'edit') { cur.edit = m.id; cur.reply = null; setBanner('Изменение сообщения', m.body, true); const ti = $('#ti'); ti.value = m.body; ti.oninput(); ti.focus(); }
@@ -725,6 +754,45 @@ function togglePlay(box) {
   curAudio = box._a; box._a.play().catch(() => toast('Не удалось воспроизвести'));
 }
 /* ---------- события ---------- */
+let menuT = null, swipeBlock = 0;
+document.addEventListener('dblclick', e => {
+  const b = e.target.closest('.msg:not(.tmp) .bub'); if (!b || !S.cur || e.target.closest('a,video,.aud,.rc')) return;
+  clearTimeout(menuT); closeAllLayers(); const id = b.closest('.msg').dataset.id; const m = S.cur.msgs.get(id);
+  if (m && !m.deleted) { const mine = (m.reactions || []).find(r => r.u === S.me.id); if (!mine) react(id, '❤️'); }
+});
+/* свайп по сообщению влево или вправо: ответить */
+(function () {
+  let st = null;
+  document.addEventListener('pointerdown', e => {
+    if (S.locked || !S.cur || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const m = e.target.closest('.msg:not(.tmp)'); if (!m || e.target.closest('video,.bar,a,.rc,button.pb')) return;
+    st = { m: m, x: e.clientX, y: e.clientY, dx: 0, go: false, id: e.pointerId, bub: m.querySelector('.bub'), hint: null };
+  });
+  document.addEventListener('pointermove', e => {
+    if (!st || e.pointerId !== st.id || !st.bub) return;
+    const dx = e.clientX - st.x, dy = e.clientY - st.y;
+    if (!st.go) {
+      if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) { st = null; return; }
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        st.go = true; try { st.m.setPointerCapture(e.pointerId); } catch (x) {}
+        st.hint = document.createElement('span'); st.hint.className = 'swh'; st.hint.innerHTML = ic('reply', 22); st.m.append(st.hint); st.bub.style.transition = 'none';
+      } else return;
+    }
+    st.dx = dx; const t = Math.max(-90, Math.min(90, dx)) * .8; st.bub.style.transform = 'translateX(' + t + 'px)';
+    const k = Math.min(1, Math.abs(dx) / 60); st.hint.style.opacity = k; st.hint.style.transform = 'scale(' + (.5 + k * .5) + ')';
+    st.hint.style[dx > 0 ? 'left' : 'right'] = '10px'; st.hint.style[dx > 0 ? 'right' : 'left'] = 'auto';
+    if (Math.abs(dx) >= 60 && !st.fired) { st.fired = true; if (navigator.vibrate) navigator.vibrate(12); } else if (Math.abs(dx) < 60) st.fired = false;
+  });
+  const end = e => {
+    if (!st || (e.pointerId !== undefined && e.pointerId !== st.id)) return; const s = st; st = null;
+    if (!s.go) return;
+    swipeBlock = Date.now() + 350; clearTimeout(menuT);
+    s.bub.style.transition = 'transform .25s cubic-bezier(.2,.8,.2,1)'; s.bub.style.transform = '';
+    if (s.hint) { s.hint.style.opacity = 0; setTimeout(() => s.hint.remove(), 250); }
+    if (Math.abs(s.dx) >= 60 && S.cur) { const m = S.cur.msgs.get(s.m.dataset.id); if (m) { replyTo(m); } }
+  };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+})();
 document.addEventListener('click', async e => {
   const t = e.target.closest('[data-act]'); if (!t) return; const a = t.dataset.act; const cur = S.cur;
   switch (a) {
@@ -762,7 +830,8 @@ document.addEventListener('click', async e => {
     case 'dl': { const m = cur.msgs.get(t.dataset.id); if (m) downloadMsg(m); return; }
     case 'play': return togglePlay(t.closest('.aud'));
     case 'seek': { const box = t.closest('.aud'); if (box._a && isFinite(box._a.duration)) { const r = t.getBoundingClientRect(); box._a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * box._a.duration; } return; }
-    case 'mmenu': { if (e.target.closest('a,video,audio,.aud,.fi,.quote,.mimg,.vl')) return; const id = t.closest('.msg').dataset.id; return msgMenu(id); }
+    case 'react': return react(t.dataset.id, t.dataset.e);
+    case 'mmenu': { if (e.target.closest('a,video,audio,.aud,.fi,.quote,.mimg,.vl,.rc')) return; if (Date.now() < swipeBlock) return; const id = t.closest('.msg').dataset.id; clearTimeout(menuT); menuT = setTimeout(() => msgMenu(id), 250); return; }
   }
 });
 document.addEventListener('contextmenu', e => {
