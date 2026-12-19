@@ -1,4 +1,4 @@
-const V='v5';
+const V='v6';
 const SHELL=['./','index.html','style.css','config.js','art.js','emoji.js','calc.js','app.js','manifest.webmanifest'];
 self.addEventListener('install',e=>{e.waitUntil(caches.open(V).then(c=>c.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});

@@ -494,7 +494,7 @@ function renderChatView() {
   $('#main').innerHTML = '<section class="chat"><header class="chat-head"><button class="ib flat back" data-act="back" aria-label="Назад">' + ic('back', 24) + '</button><span id="hav" data-act="info" style="cursor:pointer">' + (c.kind === 'direct' && c.other ? av(c.other, 42) : av({ id: c.id, name: c.title || 'Г' }, 42)) + '</span><div class="tt" data-act="info"><b><span id="htn">' + esc(chatTitle()) + '</span><span id="h18"></span></b><small id="hst"></small></div><button class="ib flat" data-act="lock" aria-label="Заблокировать">' + ic('lock', 21) + '</button><button class="ib flat" data-act="cmenu" aria-label="Меню">' + ic('more', 22) + '</button></header>' +
     '<div class="msgs" id="msgs"><div class="mi" id="mi"></div></div><button class="dn hidden" data-act="down">' + ic('chev', 22) + '</button>' +
     '<div id="banner"></div><div id="blk"></div>' +
-    '<footer class="composer" id="comp"><div class="cin"><button class="ib" data-act="picker" aria-label="Смайлики">' + ic('smile', 24) + '</button><textarea id="ti" rows="1" placeholder="Сообщение" enterkeyhint="send"></textarea><button class="ib" data-act="attach" aria-label="Прикрепить">' + ic('clip', 23) + '</button></div><button class="sendb" id="sb2" data-act="sendmic">' + ic('mic', 22) + '</button></footer><div id="pk"></div></section>';
+    '<footer class="composer" id="comp"><div class="cin"><button class="ib" data-act="picker" aria-label="Смайлики">' + ic('smile', 24) + '</button><textarea id="ti" rows="1" placeholder="Сообщение" enterkeyhint="send"></textarea><button class="ib" data-act="camera" aria-label="Камера">' + ic('camera', 23) + '</button><button class="ib" data-act="attach" aria-label="Прикрепить">' + ic('clip', 23) + '</button></div><button class="sendb" id="sb2" data-act="sendmic">' + ic('mic', 22) + '</button></footer><div id="pk"></div></section>';
   applyChatBg(); updateHeadStatus();
   const ti = $('#ti');
   ti.oninput = () => { ti.style.height = '44px'; ti.style.height = Math.min(140, ti.scrollHeight) + 'px'; syncSend(); };
@@ -563,6 +563,10 @@ function msgEl(m, cont) {
   else if (m.kind === 'text') { const big = onlySmiles(m.body); h = '<div class="bub' + (big ? ' nb' : '') + '" data-act="mmenu">' + who + q + '<div class="tx' + (big ? ' big' : '') + '">' + fmtText(m.body) + '</div>' + meta + '</div>'; }
   else if (m.kind === 'sticker') h = '<div class="bub nb" data-act="mmenu">' + who + q + '<img class="st" src="' + stickerURI(m.body) + '" alt="" draggable="false">' + meta + '</div>';
   else if (m.kind === 'smile') h = '<div class="bub nb" data-act="mmenu"><div class="tx big"><img class="sm" src="' + smileURI(m.body) + '" alt=""></div>' + meta + '</div>';
+  else if (m.kind === 'video' && /^round/.test(m.media_name || '')) {
+    const veil = cur.adult && !cur.reveal.has(m.id);
+    h = '<div class="bub nb" data-act="mmenu">' + who + q + '<div class="rv veilw ' + (veil ? 'v' : '') + '" data-act="rplay"><video src="' + url + '#t=0.1" playsinline preload="metadata"></video><span class="rpl">' + ic('play', 40) + '</span><div class="vl" data-act="reveal" data-id="' + m.id + '">' + ic('eye', 28) + '<span>18+</span></div></div>' + meta + '</div>';
+  }
   else if (m.kind === 'image' || m.kind === 'video') {
     const veil = cur.adult && !cur.reveal.has(m.id);
     const inner = m.kind === 'image' ? '<img class="mimg" loading="lazy" src="' + url + '" alt="" draggable="false" data-act="img" data-id="' + m.id + '">' : '<video class="mvid" src="' + url + '#t=0.1" controls playsinline preload="metadata" controlslist="nodownload noremoteplayback" disablepictureinpicture></video>';
@@ -607,9 +611,10 @@ async function sendFile(file, forced) {
   } catch (e) { el.remove(); toast(errText(e)); }
 }
 function attachSheet() {
-  const it = sheet('<h3>Отправить</h3><div class="it" data-k="media"><span class="ic">' + ic('image', 24) + '</span><span class="grow">Фото или видео</span></div><div class="it" data-k="audio"><span class="ic">' + ic('music', 24) + '</span><span class="grow">Аудио</span></div><div class="it" data-k="file"><span class="ic">' + ic('file', 24) + '</span><span class="grow">Документ</span></div>');
+  const it = sheet('<h3>Отправить</h3><div class="it" data-k="cam"><span class="ic">' + ic('camera', 24) + '</span><span class="grow">Снять на камеру</span></div><div class="it" data-k="media"><span class="ic">' + ic('image', 24) + '</span><span class="grow">Фото или видео</span></div><div class="it" data-k="audio"><span class="ic">' + ic('music', 24) + '</span><span class="grow">Аудио</span></div><div class="it" data-k="file"><span class="ic">' + ic('file', 24) + '</span><span class="grow">Документ</span></div>');
   it.node.onclick = e => {
     const b = e.target.closest('[data-k]'); if (!b) return; const k = b.dataset.k; closeLayer(it);
+    if (k === 'cam') return openCamera();
     pickFile(k === 'media' ? 'image/*,video/*' : k === 'audio' ? 'audio/*' : '*/*', true, async fs => { for (const f of fs) await sendFile(f, k === 'file' ? 'file' : null); });
   };
 }
@@ -620,7 +625,7 @@ async function startRec() {
   if (!navigator.mediaDevices || !window.MediaRecorder) return toast('Запись голоса не поддерживается на этом устройстве');
   S.picking++; let st;
   try { st = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { S.picking = Math.max(0, S.picking - 1); return toast('Нет доступа к микрофону'); }
-  const mime = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+  const mime = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'].find(t => MediaRecorder.isTypeSupported(t)) || '';
   Rec.st = st; Rec.ch = []; Rec.cancel = false; Rec.mr = new MediaRecorder(st, mime ? { mimeType: mime } : undefined);
   Rec.mr.ondataavailable = e => { if (e.data.size) Rec.ch.push(e.data); };
   Rec.mr.onstop = () => {
@@ -788,6 +793,84 @@ function togglePlay(box) {
   }
   curAudio = box._a; box._a.play().catch(() => toast('Не удалось воспроизвести'));
 }
+/* ---------- камера ---------- */
+function openCamera() {
+  if (!S.cur) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.MediaRecorder) return toast('Камера не поддерживается на этом устройстве');
+  const st = { facing: 'user', mode: 'photo', stream: null, mr: null, chunks: [], t0: 0, timer: null, held: false, locked: false, holdT: null, ignoreUp: false, max: 120 };
+  const n = document.createElement('div'); n.className = 'cam';
+  const RING = 2 * Math.PI * 44;
+  n.innerHTML = '<div class="cam-top"><button class="ib" data-cx="close" aria-label="Закрыть">' + ic('x', 24) + '</button><div class="cmodes"><button data-cm="photo" class="on">Обычное</button><button data-cm="round">Круглое</button></div><button class="ib" data-cx="flip" aria-label="Сменить камеру">' + ic('flip', 24) + '</button></div>' +
+    '<div class="vfw"><video muted playsinline autoplay></video></div>' +
+    '<div class="cam-bot"><div class="ctime"></div><div class="shw"><svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="none" stroke="rgba(255,255,255,.35)" stroke-width="5"/><circle class="pr" cx="50" cy="50" r="44" fill="none" stroke="#ff3b4e" stroke-width="5" stroke-linecap="round" stroke-dasharray="' + RING + '" stroke-dashoffset="' + RING + '" transform="rotate(-90 50 50)"/></svg><button class="shut" aria-label="Снять"></button></div><div class="chint"></div></div>' +
+    '<div class="cprev hidden"><div class="vfw pv"></div><div class="cam-bot"><div class="btns" style="padding:0 20px;max-width:420px;margin:0 auto;width:100%"><button class="btn ghost" data-cx="redo">Заново</button><button class="btn" data-cx="send">Отправить</button></div></div></div>';
+  S.picking++;
+  const stopStream = () => { if (st.stream) { st.stream.getTracks().forEach(t => t.stop()); st.stream = null; } };
+  const it = openLayer(n, { onClose: () => { stopStream(); clearInterval(st.timer); clearTimeout(st.holdT); try { if (st.mr && st.mr.state !== 'inactive') { st.mr.onstop = null; st.mr.stop(); } } catch (e) {} S.picking = Math.max(0, S.picking - 1); if (st.url) URL.revokeObjectURL(st.url); } });
+  const vid = $('.vfw video', n);
+  const hint = () => { $('.chint', n).textContent = st.mode === 'photo' ? 'Нажмите: фото. Удерживайте: видео' : 'Нажмите, чтобы начать и закончить запись, или удерживайте'; n.classList.toggle('round', st.mode === 'round'); st.max = st.mode === 'round' ? 60 : 120; };
+  async function start() {
+    stopStream();
+    try { st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: st.facing, width: { ideal: 1280 }, height: { ideal: 1280 } }, audio: true }); }
+    catch (e) { try { st.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: st.facing } }); } catch (e2) { toast('Нет доступа к камере'); closeLayer(it); return; } }
+    vid.srcObject = st.stream; vid.style.transform = st.facing === 'user' ? 'scaleX(-1)' : ''; vid.play().catch(() => {});
+  }
+  function photo() {
+    const w = vid.videoWidth, h = vid.videoHeight; if (!w) return;
+    const cv = document.createElement('canvas'); cv.width = w; cv.height = h; const cx = cv.getContext('2d');
+    if (st.facing === 'user') { cx.translate(w, 0); cx.scale(-1, 1); } cx.drawImage(vid, 0, 0, w, h);
+    cv.toBlob(b => preview({ kind: 'image', blob: b, name: 'photo.jpg' }), 'image/jpeg', .9);
+  }
+  function startRec() {
+    if (st.mr || !st.stream) return;
+    const mime = ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported(t)) || '';
+    const round = st.mode === 'round'; st.chunks = [];
+    try { st.mr = new MediaRecorder(st.stream, Object.assign(mime ? { mimeType: mime } : {}, { videoBitsPerSecond: round ? 1500000 : 2000000 })); } catch (e) { return toast('Не удалось начать запись'); }
+    const mr = st.mr; mr.ondataavailable = e => { if (e.data.size) st.chunks.push(e.data); };
+    mr.onstop = () => {
+      clearInterval(st.timer); n.classList.remove('recing'); st.mr = null;
+      const type = (mr.mimeType || mime || 'video/webm').split(';')[0]; const dur = Date.now() - st.t0;
+      if (dur < 700 || !st.chunks.length) { toast('Слишком короткая запись'); return; }
+      const ext = type.includes('mp4') ? 'mp4' : 'webm';
+      preview({ kind: 'video', blob: new Blob(st.chunks, { type: type }), name: (round ? 'round.' : 'video.') + ext, round: round });
+    };
+    st.t0 = Date.now(); mr.start(250); n.classList.add('recing');
+    const pr = $('.pr', n), tt = $('.ctime', n);
+    st.timer = setInterval(() => { const sec = (Date.now() - st.t0) / 1000; tt.textContent = Math.floor(sec / 60) + ':' + pad(Math.floor(sec % 60)); pr.style.strokeDashoffset = RING * (1 - Math.min(1, sec / st.max)); if (sec >= st.max) stopRec(); }, 100);
+  }
+  function stopRec() { if (st.mr && st.mr.state !== 'inactive') { try { st.mr.stop(); } catch (e) {} } st.locked = false; st.held = false; }
+  function preview(r) {
+    st.res = r; stopStream(); if (st.url) URL.revokeObjectURL(st.url); st.url = URL.createObjectURL(r.blob);
+    const box = $('.pv', n); box.className = 'vfw pv' + (r.round ? ' roundp' : '');
+    box.innerHTML = r.kind === 'image' ? '<img src="' + st.url + '" alt="">' : '<video src="' + st.url + '" autoplay loop playsinline></video>';
+    $('.cprev', n).classList.remove('hidden');
+  }
+  n.addEventListener('click', e => {
+    const cm = e.target.closest('[data-cm]'); if (cm) { if (st.mr) return; st.mode = cm.dataset.cm; $$('[data-cm]', n).forEach(b => b.classList.toggle('on', b === cm)); hint(); return; }
+    const c = e.target.closest('[data-cx]'); if (!c) return; const a = c.dataset.cx;
+    if (a === 'close') closeLayer(it);
+    else if (a === 'flip') { if (st.mr) return; st.facing = st.facing === 'user' ? 'environment' : 'user'; start(); }
+    else if (a === 'redo') { $('.cprev', n).classList.add('hidden'); $('.pv', n).innerHTML = ''; $('.ctime', n).textContent = ''; $('.pr', n).style.strokeDashoffset = RING; start(); }
+    else if (a === 'send') { const r = st.res; if (!r) return; const file = new File([r.blob], r.name, { type: r.blob.type }); closeLayer(it); sendFile(file, r.kind); }
+  });
+  const shut = $('.shut', n);
+  shut.style.touchAction = 'none';
+  shut.onpointerdown = e => {
+    e.preventDefault(); try { shut.setPointerCapture(e.pointerId); } catch (x) {}
+    if (st.mr) { if (st.locked) { st.ignoreUp = true; stopRec(); } return; }
+    st.held = false; clearTimeout(st.holdT); st.holdT = setTimeout(() => { st.held = true; startRec(); }, 380);
+  };
+  shut.onpointerup = shut.onpointercancel = () => {
+    clearTimeout(st.holdT);
+    if (st.ignoreUp) { st.ignoreUp = false; return; }
+    if (st.held) { st.held = false; stopRec(); return; }
+    if (st.mr) return;
+    if (st.mode === 'photo') photo(); else { st.locked = true; startRec(); }
+  };
+  shut.oncontextmenu = e => e.preventDefault();
+  hint(); start();
+}
+
 /* ---------- события ---------- */
 let menuT = null, swipeBlock = 0;
 document.addEventListener('dblclick', e => {
@@ -855,6 +938,8 @@ document.addEventListener('click', async e => {
     case 'unblock': e.preventDefault(); { const o = cur.other; try { await rpc('app_block', { p_token: S.token, p_user: o.id, p_on: false }); cur.blocked = cur.blocked.filter(x => x !== o.id); updateBlocked(); } catch (x) { toast(errText(x)); } } return;
     case 'picker': return togglePicker();
     case 'attach': return attachSheet();
+    case 'camera': return openCamera();
+    case 'rplay': { const v = $('video', t); if (!v.paused) { v.pause(); return; } $$('.rv video').forEach(x => { if (x !== v) x.pause(); }); v.muted = false; v.play().then(() => t.classList.add('play')).catch(() => toast('Не удалось воспроизвести')); v.onended = v.onpause = () => t.classList.remove('play'); return; }
     case 'sendmic': if (t.dataset.has) return sendText(); return startRec();
     case 'reccancel': return stopRec(true);
     case 'recsend': return stopRec(false);
@@ -866,7 +951,7 @@ document.addEventListener('click', async e => {
     case 'play': return togglePlay(t.closest('.aud'));
     case 'seek': { const box = t.closest('.aud'); if (box._a && isFinite(box._a.duration)) { const r = t.getBoundingClientRect(); box._a.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * box._a.duration; } return; }
     case 'react': return react(t.dataset.id, t.dataset.e);
-    case 'mmenu': { if (e.target.closest('a,video,audio,.aud,.fi,.quote,.mimg,.vl,.rc')) return; if (Date.now() < swipeBlock) return; const id = t.closest('.msg').dataset.id; clearTimeout(menuT); menuT = setTimeout(() => msgMenu(id), 250); return; }
+    case 'mmenu': { if (e.target.closest('a,video,audio,.aud,.fi,.quote,.mimg,.vl,.rc,.rv')) return; if (Date.now() < swipeBlock) return; const id = t.closest('.msg').dataset.id; clearTimeout(menuT); menuT = setTimeout(() => msgMenu(id), 250); return; }
   }
 });
 document.addEventListener('contextmenu', e => {
