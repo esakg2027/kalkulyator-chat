@@ -55,12 +55,12 @@ function av(u, size, extra) {
   u = u || { id: 'x', name: '?' }; const url = mediaURL(u.avatar); const nm = (u.name || u.title || '?').trim();
   return '<span class="av ' + (extra || '') + '" style="--s:' + size + 'px;background:' + (url ? 'var(--s3)' : grad(u.id)) + '">' + (url ? '<img src="' + url + '" alt="" draggable="false">' : esc(nm.charAt(0).toUpperCase())) + '</span>';
 }
-const chatName = c => c.kind === 'direct' ? (c.other ? c.other.name : 'Удалённый') : (c.title || 'Группа');
+const chatName = c => c.alias || (c.kind === 'direct' ? (c.other ? c.other.name : 'Удалённый') : (c.title || 'Группа'));
 const chatAv = (c, s) => c.kind === 'direct' && c.other ? av(c.other, s, isOnline(c.other) ? 'on' : '') : av({ id: c.id, name: c.title || 'Г' }, s);
 const EMO_G = /(\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)*)/gu;
 const TW = 'https://cdn.jsdelivr.net/npm/@twemoji/svg@15.0.0/';
 function twUrl(ch) { let a = Array.from(ch, c => c.codePointAt(0).toString(16)); if (a.indexOf('200d') < 0) a = a.filter(x => x !== 'fe0f'); return TW + a.join('-') + '.svg'; }
-const emImg = ch => '<img class="em" src="' + twUrl(ch) + '" alt="' + ch + '" draggable="false" onerror="this.replaceWith(document.createTextNode(this.alt))">';
+const emImg = (ch, lazy) => '<img class="em" ' + (lazy ? 'loading="lazy" ' : '') + 'src="' + twUrl(ch) + '" alt="' + ch + '" draggable="false" onerror="this.replaceWith(document.createTextNode(this.alt))">';
 const emojify = html => html.split(/(<[^>]*>)/).map((p, i) => i % 2 ? p : p.replace(EMO_G, emImg)).join('');
 function fmtText(t) {
   let h = esc(t);
@@ -292,7 +292,7 @@ async function refreshChats() {
     const sig = JSON.stringify(r); S.chats = r;
     if (sig !== lastSig) { lastSig = sig; renderChatList(); updateBadge(); }
     if (newer) toast('Новое сообщение: ' + chatName(newer));
-    if (S.cur) { const c = r.find(x => x.id === S.cur.id); if (c) { S.cur.other = c.other; S.cur.adult = c.adult; updateHeadStatus(); } }
+    if (S.cur) { const c = r.find(x => x.id === S.cur.id); if (c) { S.cur.other = c.other; S.cur.adult = c.adult; S.cur.alias = c.alias; updateHeadStatus(); } }
   } catch (e) {}
 }
 let tc = null, tm2 = null;
@@ -472,11 +472,11 @@ function pushRefresh() { if (pushOn()) pushSubscribe().catch(() => {}); }
 /* ---------- чат ---------- */
 async function openChat(id) {
   let c = S.chats.find(x => x.id === id); if (!c) { await refreshChats(); c = S.chats.find(x => x.id === id); } if (!c) return;
-  S.cur = { id: id, kind: c.kind, title: c.title, other: c.other, adult: c.adult, bg: c.bg, msgs: new Map(), ts: null, members: {}, blocked: [], last: null, reveal: new Set(), reply: null, edit: null };
+  S.cur = { id: id, kind: c.kind, title: c.title, other: c.other, adult: c.adult, bg: c.bg, alias: c.alias, msgs: new Map(), ts: null, members: {}, blocked: [], last: null, reveal: new Set(), reply: null, edit: null };
   const cur = S.cur;
   $('#app').classList.add('in-chat'); if (!history.state || !history.state.c) history.pushState({ c: 1 }, '');
   renderChatView(); renderChatList();
-  try { const inf = await rpc('app_chat_info', { p_token: S.token, p_chat: id }); if (S.cur !== cur) return; cur.members = {}; inf.members.forEach(m => cur.members[m.id] = m); cur.blocked = inf.blocked || []; cur.adult = inf.adult; cur.bg = inf.bg; applyChatBg(); updateHeadStatus(); updateBlocked(); } catch (e) {}
+  try { const inf = await rpc('app_chat_info', { p_token: S.token, p_chat: id }); if (S.cur !== cur) return; cur.members = {}; inf.members.forEach(m => cur.members[m.id] = m); cur.blocked = inf.blocked || []; cur.adult = inf.adult; cur.bg = inf.bg; cur.alias = inf.alias; applyChatBg(); updateHeadStatus(); updateBlocked(); } catch (e) {}
   await pollMsgs(true);
   rpc('app_mark_read', { p_token: S.token, p_chat: id }).then(refreshChats).catch(() => {});
 }
@@ -488,7 +488,7 @@ function closeChat(fromPop) {
   renderChatList();
 }
 window.addEventListener('popstate', () => { if (stack.length) { closeLayer(); history.pushState({ c: 1 }, ''); return; } if (S.cur) closeChat(true); });
-function chatTitle() { const c = S.cur; return c.kind === 'direct' ? (c.other ? c.other.name : 'Удалённый') : (c.title || 'Группа'); }
+function chatTitle() { return chatName(S.cur); }
 function renderChatView() {
   const c = S.cur;
   $('#main').innerHTML = '<section class="chat"><header class="chat-head"><button class="ib flat back" data-act="back" aria-label="Назад">' + ic('back', 24) + '</button><span id="hav" data-act="info" style="cursor:pointer">' + (c.kind === 'direct' && c.other ? av(c.other, 42) : av({ id: c.id, name: c.title || 'Г' }, 42)) + '</span><div class="tt" data-act="info"><b><span id="htn">' + esc(chatTitle()) + '</span><span id="h18"></span></b><small id="hst"></small></div><button class="ib flat" data-act="lock" aria-label="Заблокировать">' + ic('lock', 21) + '</button><button class="ib flat" data-act="cmenu" aria-label="Меню">' + ic('more', 22) + '</button></header>' +
@@ -509,7 +509,8 @@ function updateHeadStatus() {
   if (c.kind === 'direct') { t = seenText(c.other); on = isOnline(c.other); } else { const n = Object.keys(c.members).length; t = n ? n + ' ' + plural(n, 'участник', 'участника', 'участников') : 'Группа'; }
   const s = $('#hst'); s.textContent = t; s.className = on ? 'on' : '';
   $('#h18').innerHTML = c.adult ? '<span class="tag18">18+</span>' : '';
-  if (c.kind === 'direct' && c.other) { $('#hav').innerHTML = av(c.other, 42, on ? 'on' : ''); $('#htn').textContent = c.other.name; }
+  if (c.kind === 'direct' && c.other) { $('#hav').innerHTML = av(c.other, 42, on ? 'on' : ''); }
+  $('#htn').textContent = chatName(c);
 }
 const plural = (n, a, b, c) => { n = Math.abs(n) % 100; const k = n % 10; return n > 10 && n < 20 ? c : k > 1 && k < 5 ? b : k === 1 ? a : c; };
 function updateBlocked() {
@@ -644,8 +645,9 @@ function recUI(on) {
 function togglePicker() {
   const pk = $('#pk'); if (pk.innerHTML) { pk.innerHTML = ''; return; }
   const draw = tab => {
-    pk.innerHTML = '<div class="picker"><div class="pt"><button data-pt="e" class="' + (tab === 'e' ? 'on' : '') + '">Эмодзи</button><button data-pt="s" class="' + (tab === 's' ? 'on' : '') + '">Смайлики</button><button data-pt="t" class="' + (tab === 't' ? 'on' : '') + '">Стикеры</button></div><div class="pg ' + tab + '">' +
-      (tab === 'e' ? EMOJI_CATS.map(c => '<div class="eh">' + c[0] + '</div>' + c[1].map(e => '<button data-em="' + e + '">' + emImg(e) + '</button>').join('')).join('') : tab === 's' ? SMILE_IDS.map(i => '<button data-sm="' + i + '"><img src="' + smileURI(i) + '" alt=""></button>').join('') : STICKER_IDS.map(i => '<button data-st="' + i + '"><img src="' + stickerURI(i) + '" alt=""></button>').join('')) + '</div></div>';
+    pk.innerHTML = '<div class="picker' + (tab === 'e' ? ' big' : '') + '"><div class="pt"><button data-pt="e" class="' + (tab === 'e' ? 'on' : '') + '">Эмодзи</button><button data-pt="s" class="' + (tab === 's' ? 'on' : '') + '">Смайлики</button><button data-pt="t" class="' + (tab === 't' ? 'on' : '') + '">Стикеры</button></div>' +
+      (tab === 'e' ? '<div id="epb" style="flex:1;min-height:0"></div>' : '<div class="pg ' + tab + '">' + (tab === 's' ? SMILE_IDS.map(i => '<button data-sm="' + i + '"><img src="' + smileURI(i) + '" alt=""></button>').join('') : STICKER_IDS.map(i => '<button data-st="' + i + '"><img src="' + stickerURI(i) + '" alt=""></button>').join('')) + '</div>') + '</div>';
+    if (tab === 'e') emojiPanel($('#epb', pk), ch => { const ti = $('#ti'); const p = ti.selectionStart == null ? ti.value.length : ti.selectionStart; ti.value = ti.value.slice(0, p) + ch + ti.value.slice(ti.selectionEnd == null ? p : ti.selectionEnd); ti.selectionStart = ti.selectionEnd = p + ch.length; ti.oninput(); });
   };
   draw('e');
   pk.onclick = e => {
@@ -672,9 +674,34 @@ async function react(id, emoji) {
   m.reactions = list; const el = $('[data-id="' + id + '"]', $('#mi')); if (el) el.replaceWith(msgEl(m, el.classList.contains('cont')));
   try { await rpc('app_react', { p_token: S.token, p_msg: id, p_emoji: emoji }); pollMsgs(); } catch (e) { toast(errText(e)); pollMsgs(); }
 }
+function emojiPanel(box, pick) {
+  let cat = LS.get('rec', []).length ? -1 : 0, q = '', tone = LS.get('tone', 0);
+  const names = [['Недавние', -1]].concat(EMO.map((g, i) => [g[0], i]));
+  const TONES = ['#ffcc33', '#f7dcc4', '#e5b98f', '#c58f5e', '#9b6a3f', '#5b3b24'];
+  box.innerHTML = '<div class="ep"><div class="eps"><input placeholder="Поиск эмодзи" autocomplete="off"><div class="tones">' + TONES.map((c, i) => '<button data-tn="' + i + '" style="background:' + c + '" aria-label="Оттенок кожи"></button>').join('') + '</div></div><div class="epc">' + names.map(n => '<button data-ct="' + n[1] + '">' + n[0] + '</button>').join('') + '</div><div class="pg e"></div></div>';
+  const grid = $('.pg', box), inp = $('input', box);
+  const tn = en => tone && en[2] ? en[2].split('|')[tone - 1] : en[0];
+  function draw() {
+    let list;
+    if (q) { list = []; EMO.forEach(g => g[1].forEach(en => { if (en[1].indexOf(q) >= 0) list.push(tn(en)); })); }
+    else if (cat === -1) list = LS.get('rec', []);
+    else list = EMO[cat][1].map(tn);
+    grid.innerHTML = list.length ? list.map(c => '<button data-e="' + c + '">' + emImg(c, true) + '</button>').join('') : '<div class="eh">' + (q ? 'Ничего не найдено' : 'Пока пусто') + '</div>';
+    grid.scrollTop = 0;
+    $$('[data-ct]', box).forEach(b => b.classList.toggle('on', !q && +b.dataset.ct === cat));
+    $$('[data-tn]', box).forEach(b => b.classList.toggle('on', +b.dataset.tn === tone));
+  }
+  inp.oninput = () => { q = inp.value.trim().toLowerCase(); draw(); };
+  box.onclick = e => {
+    const c = e.target.closest('[data-ct]'); if (c) { cat = +c.dataset.ct; q = ''; inp.value = ''; return draw(); }
+    const t = e.target.closest('[data-tn]'); if (t) { tone = +t.dataset.tn; LS.set('tone', tone); return draw(); }
+    const b = e.target.closest('[data-e]'); if (b) { const ch = b.dataset.e; LS.set('rec', [ch].concat(LS.get('rec', []).filter(x => x !== ch)).slice(0, 32)); pick(ch); }
+  };
+  draw();
+}
 function emojiSheet(cb) {
-  const it = sheet('<h3>Выберите реакцию</h3><div style="max-height:52vh;overflow:auto">' + EMOJI_CATS.map(c => '<div class="sec" style="margin:8px 2px 4px">' + c[0] + '</div><div class="pg e">' + c[1].map(e => '<button data-e="' + e + '">' + emImg(e) + '</button>').join('') + '</div>').join('') + '</div>');
-  it.node.onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; closeLayer(it); cb(b.dataset.e); };
+  const it = sheet('<h3>Выберите реакцию</h3><div id="eps"></div>');
+  emojiPanel($('#eps', it.node), ch => { closeLayer(it); cb(ch); });
 }
 function msgMenu(id) {
   const cur = S.cur, m = cur.msgs.get(id); if (!m || m.deleted) return; const mine = m.sender_id === S.me.id;
@@ -712,6 +739,7 @@ function lightbox(m) {
 function chatMenu() {
   const c = S.cur; const other = c.kind === 'direct' && c.other ? c.other : null;
   const it = sheet('<div class="it" data-c="info"><span class="ic">' + ic(c.kind === 'direct' ? 'user' : 'users', 22) + '</span><span class="grow">' + (c.kind === 'direct' ? 'Профиль' : 'Участники') + '</span></div>' +
+    '<div class="it" data-c="rename"><span class="ic">' + ic('edit', 22) + '</span><span class="grow">Переименовать чат<small>Имя увидите только вы</small></span></div>' +
     '<div class="it" data-c="bg"><span class="ic">' + ic('image', 22) + '</span><span class="grow">Фон чата</span></div>' +
     '<div class="it" data-c="adult"><span class="ic">' + ic('shield', 22) + '</span><span class="grow">Режим 18+<small>Фото и видео скрыты, пока не нажмёте</small></span><span class="sw ' + (c.adult ? 'on' : '') + '"></span></div>' +
     (c.kind === 'group' ? '<div class="it" data-c="add"><span class="ic">' + ic('plus', 22) + '</span><span class="grow">Добавить участника</span></div>' : '') +
@@ -720,6 +748,7 @@ function chatMenu() {
   it.node.onclick = async e => {
     const b = e.target.closest('[data-c]'); if (!b) return; const a = b.dataset.c; closeLayer(it);
     if (a === 'info') chatInfo();
+    else if (a === 'rename') renameChat();
     else if (a === 'bg') bgSheet(true);
     else if (a === 'adult') { try { await rpc('app_set_adult', { p_token: S.token, p_chat: c.id, p_on: !c.adult }); c.adult = !c.adult; $('#mi').innerHTML = ''; c.last = null; Array.from(c.msgs.values()).sort((x, y) => x.created_at < y.created_at ? -1 : 1).forEach(appendMsg); updateHeadStatus(); toBottom(); refreshChats(); } catch (x) { toast(errText(x)); } }
     else if (a === 'add') addMember();
@@ -727,10 +756,16 @@ function chatMenu() {
     else if (a === 'leave') { if (await confirmDlg('Покинуть чат?', 'Переписка пропадёт из вашего списка.', 'Покинуть', true)) { try { await rpc('app_leave_chat', { p_token: S.token, p_chat: c.id }); closeChat(); refreshChats(); } catch (x) { toast(errText(x)); } } }
   };
 }
+async function renameChat() {
+  const c = S.cur; const orig = c.kind === 'direct' ? (c.other ? c.other.name : '') : (c.title || '');
+  const v = await promptDlg('Название чата (видно только вам)', 'Пусто: вернуть «' + orig + '»', c.alias || orig); if (v == null) return;
+  const a = v.trim() === orig ? '' : v.trim();
+  try { await rpc('app_set_alias', { p_token: S.token, p_chat: c.id, p_alias: a }); c.alias = a || null; updateHeadStatus(); await refreshChats(); toast(a ? 'Имя сохранено' : 'Исходное имя возвращено'); } catch (e) { toast(errText(e)); }
+}
 function chatInfo() {
   const c = S.cur; if (c.kind === 'direct' && c.other) return showUser(c.other.id);
   const us = Object.values(c.members);
-  const it = sheet('<div class="pfhead">' + av({ id: c.id, name: c.title }, 90) + '<h2>' + esc(c.title || 'Группа') + '</h2><p>' + us.length + ' ' + plural(us.length, 'участник', 'участника', 'участников') + '</p></div><div style="margin-top:12px">' + us.map(u => userRow(u)).join('') + '</div>');
+  const it = sheet('<div class="pfhead">' + av({ id: c.id, name: c.title }, 90) + '<h2>' + esc(chatName(c)) + '</h2><p>' + us.length + ' ' + plural(us.length, 'участник', 'участника', 'участников') + '</p></div><div style="margin-top:12px">' + us.map(u => userRow(u)).join('') + '</div>');
   it.node.onclick = e => { const r = e.target.closest('[data-act=profile]'); if (r) { closeLayer(it); showUser(r.dataset.id); } };
 }
 function addMember() {

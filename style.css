@@ -282,3 +282,17 @@ img.em{width:1.3em;height:1.3em;vertical-align:-.28em;display:inline-block;margi
 .qr button img.em{width:30px;height:30px;margin:0}
 .pg.e button img.em,.pg.e button .em{width:100%;height:100%;margin:0;padding:3px}
 .pg.e button{font-size:27px}
+
+.picker.big{height:340px}
+.ep{display:flex;flex-direction:column;height:100%;min-height:0}
+.eps{display:flex;gap:8px;align-items:center;padding:0 12px 6px}
+.eps input{flex:1;min-width:0;border:1px solid var(--ln);background:var(--s2);border-radius:14px;padding:8px 12px;font-size:15px;outline:none}
+.tones{display:flex;gap:5px}
+.tones button{width:20px;height:20px;border-radius:50%;border:2px solid transparent;flex:none}
+.tones button.on{border-color:var(--tx)}
+.epc{display:flex;gap:6px;overflow-x:auto;padding:2px 12px 6px;flex:none;scrollbar-width:none}
+.epc::-webkit-scrollbar{display:none}
+.epc button{padding:5px 11px;border-radius:12px;background:var(--s2);color:var(--mu);font-size:13px;font-weight:600;white-space:nowrap;flex:none}
+.epc button.on{background:var(--ac);color:var(--onac)}
+.ep .pg.e{flex:1;min-height:0;overflow-y:auto;align-content:start}
+#eps .ep{height:56vh}
