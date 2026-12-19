@@ -325,3 +325,17 @@ img.em{width:1.3em;height:1.3em;vertical-align:-.28em;display:inline-block;margi
 .rpl{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#fff;background:rgba(0,0,0,.22)}
 .rv.play .rpl{display:none}
 .rv.v video{filter:blur(28px)}
+
+/* статусы доставки */
+.bub .meta{opacity:1;align-items:center}
+.bub .meta>span:not(.tk){opacity:.65}
+.tk{display:inline-flex;align-items:center;color:rgba(255,255,255,.62);transition:color .35s,transform .35s var(--fx)}
+.tk.s3{color:var(--rd,#7dffb4);animation:tkpop .45s var(--fx)}
+.tk.wait{opacity:.8}.tk.wait .ch{transform-origin:12px 12px;animation:tkspin 1.6s linear infinite}
+.tk.wait svg{animation:tkpulse 1.6s ease-in-out infinite}
+.bub.nb .tk{color:var(--mu)}.bub.nb .tk.s3{color:var(--ok)}
+[data-theme=noir]{--rd:#6ef7b5}[data-theme=light]{--rd:#8bffc0}[data-theme=love]{--rd:#9dffcb}[data-theme=ocean]{--rd:#b8ff6e}[data-theme=forest]{--rd:#fff27a}[data-theme=sunset]{--rd:#7dffe0}[data-theme=royal]{--rd:#7dffb0}
+@keyframes tkspin{to{transform:rotate(360deg)}}
+@keyframes tkpulse{50%{opacity:.45}}
+@keyframes tkpop{0%{transform:scale(.6)}60%{transform:scale(1.25)}100%{transform:scale(1)}}
+@media(prefers-reduced-motion:reduce){.tk.wait .ch,.tk.wait svg,.tk.s3{animation:none}}

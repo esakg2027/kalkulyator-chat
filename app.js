@@ -525,7 +525,7 @@ async function pollMsgs(initial) {
   try {
     const since = cur.ts && !initial ? new Date(new Date(cur.ts).getTime() - 6000).toISOString() : null;
     const r = await rpc('app_get_messages', { p_token: S.token, p_chat: cur.id, p_since: since });
-    if (S.cur !== cur) return; cur.ts = r.ts; mergeMsgs(r.msgs, !since);
+    if (S.cur !== cur) return; cur.ts = r.ts; cur.dl = Date.parse(r.dl) || 0; cur.rd = Date.parse(r.rd) || 0; mergeMsgs(r.msgs, !since); refreshTicks();
   } catch (e) { if (e.message === 'forbidden' && S.cur === cur) { closeChat(); refreshChats(); } } finally { cur.polling = false; }
 }
 function nearBottom() { const m = $('#msgs'); return !m || m.scrollHeight - m.scrollTop - m.clientHeight < 140; }
@@ -550,12 +550,26 @@ function appendMsg(m) {
   const cont = !!(same && p.sender_id === m.sender_id && d - new Date(p.created_at) < 300000);
   mi.append(msgEl(m, cont)); cur.last = m;
 }
+const TK1 = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7"/></svg>';
+const TK2 = '<svg viewBox="0 0 24 24" width="19" height="17" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 12.5L6 17l9.5-10"/><path d="M10 15.5l1.5 1.5L21 7"/></svg>';
+const TKW = '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path class="ch" d="M12 7v5l3 2"/></svg>';
+const tickWait = () => '<span class="tk wait" aria-label="Отправляется">' + TKW + '</span>';
+function tickSt(m) { const c = S.cur, t = Date.parse(m.created_at); return c && c.rd && t <= c.rd ? 3 : c && c.dl && t <= c.dl ? 2 : 1; }
+function tickEl(m) { const st = tickSt(m); return '<span class="tk s' + st + '" data-t="' + Date.parse(m.created_at) + '" aria-label="' + ['', 'Отправлено', 'Доставлено', 'Прочитано'][st] + '">' + (st === 1 ? TK1 : TK2) + '</span>'; }
+function refreshTicks() {
+  const c = S.cur; if (!c) return;
+  $$('.tk[data-t]', $('#mi')).forEach(e => {
+    const t = +e.dataset.t, st = c.rd && t <= c.rd ? 3 : c.dl && t <= c.dl ? 2 : 1;
+    if (e.classList.contains('s' + st)) return;
+    e.className = 'tk s' + st; e.innerHTML = st === 1 ? TK1 : TK2; e.setAttribute('aria-label', ['', 'Отправлено', 'Доставлено', 'Прочитано'][st]);
+  });
+}
 function msgEl(m, cont) {
   const cur = S.cur, mine = m.sender_id === S.me.id; const el = document.createElement('div');
   el.className = 'msg ' + (mine ? 'out' : 'in') + (cont ? ' cont' : ''); el.dataset.id = m.id;
   const url = mediaURL(m.media_path); const rxs = {}; (m.reactions || []).forEach(r => { const g = rxs[r.e] || (rxs[r.e] = { n: 0, me: false }); g.n++; if (r.u === S.me.id) g.me = true; });
   const rxh = m.deleted || !Object.keys(rxs).length ? '' : '<div class="rx">' + Object.keys(rxs).map(e => '<button class="rc ' + (rxs[e].me ? 'me' : '') + '" data-act="react" data-id="' + m.id + '" data-e="' + esc(e) + '"><span>' + emImg(e) + '</span>' + (rxs[e].n > 1 ? '<b>' + rxs[e].n + '</b>' : '') + '</button>').join('') + '</div>';
-  const meta = rxh + '<div class="meta">' + (m.edited ? '<span>изменено</span>' : '') + '<span>' + tm(m.created_at) + '</span></div>';
+  const meta = rxh + '<div class="meta">' + (m.edited ? '<span>изменено</span>' : '') + '<span>' + tm(m.created_at) + '</span>' + (mine ? tickEl(m) : '') + '</div>';
   let who = ''; if (!mine && cur.kind === 'group' && !cont) { const u = cur.members[m.sender_id]; who = '<div class="who">' + esc(u ? u.name : 'Участник') + '</div>'; }
   let q = ''; if (m.reply_to) { const r = cur.msgs.get(m.reply_to); if (r) { const ru = r.sender_id === S.me.id ? 'Вы' : (cur.members[r.sender_id] ? cur.members[r.sender_id].name : 'Участник'); q = '<div class="quote" data-act="goto" data-id="' + r.id + '"><b>' + esc(ru) + '</b><span>' + esc(r.deleted ? 'Сообщение удалено' : replyText(r)) + '</span></div>'; } }
   let h;
@@ -588,7 +602,7 @@ async function sendText() {
   catch (e) { tmp.remove(); if (S.cur === cur) { ti.value = t; syncSend(); } toast(errText(e)); }
 }
 function tmpMsg(kind, text, reply) {
-  const el = document.createElement('div'); el.className = 'msg out tmp'; el.dataset.tmp = 'x' + Date.now(); el.innerHTML = '<div class="bub"><div class="tx">' + fmtText(text || '') + '</div><div class="meta"><span>отправка</span></div></div>';
+  const el = document.createElement('div'); el.className = 'msg out tmp'; el.dataset.tmp = 'x' + Date.now(); el.innerHTML = '<div class="bub"><div class="tx">' + fmtText(text || '') + '</div><div class="meta">' + tickWait() + '</div></div>';
   $('#mi').append(el); toBottom(true); return el;
 }
 async function sendKind(kind, body) {
@@ -600,7 +614,7 @@ async function sendFile(file, forced) {
   if (file.size > 52428800) return toast('Файл слишком большой (максимум 50 МБ)');
   let kind = forced || (/^image\/(?!svg)/.test(file.type) ? 'image' : /^video\//.test(file.type) ? 'video' : /^audio\//.test(file.type) ? 'audio' : 'file');
   const reply = cur.reply; clearBanner();
-  const el = document.createElement('div'); el.className = 'msg out tmp'; el.innerHTML = '<div class="bub"><div class="tx">' + esc(file.name || 'Файл') + '</div><div class="prog"><i></i></div><div class="meta"><span>загрузка</span></div></div>';
+  const el = document.createElement('div'); el.className = 'msg out tmp'; el.innerHTML = '<div class="bub"><div class="tx">' + esc(file.name || 'Файл') + '</div><div class="prog"><i></i></div><div class="meta">' + tickWait() + '</div></div>';
   $('#mi').append(el); toBottom(true); const bar = $('.prog i', el);
   try {
     let blob = file, ext = extOf(file.name, file.type), name = file.name;
